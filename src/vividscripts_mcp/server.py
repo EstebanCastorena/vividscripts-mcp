@@ -65,6 +65,7 @@ from vividscripts_mcp.tools.projects import (
     make_create_project_tool,
     make_get_project_tool,
     make_list_projects_tool,
+    make_rename_project_to_short_title_tool,
 )
 from vividscripts_mcp.tools.prompts import register_prompts
 from vividscripts_mcp.tools.scenes import register_scene_tools
@@ -124,6 +125,8 @@ def create_mcp_server(
     mcp.tool()(make_create_project_tool(backend))
     mcp.tool()(make_list_projects_tool(backend))
     mcp.tool()(make_get_project_tool(backend))
+    # KAN-114 — explicit rename of an MCP-created project to its short title.
+    mcp.tool()(make_rename_project_to_short_title_tool(backend))
 
     # KAN-58 — MCP Prompt catalog + the backend-served list_workflow_steps
     # (replaces Phase 1's empty-list stub). Count is owned by

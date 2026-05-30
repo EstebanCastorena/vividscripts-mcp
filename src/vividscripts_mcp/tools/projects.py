@@ -88,3 +88,36 @@ def make_get_project_tool(
         return backend.get_project(user_id=user_id, project_id=project_id)
 
     return get_project
+
+
+def make_rename_project_to_short_title_tool(
+    backend: BackendProtocol,
+) -> Callable[[str], ProjectInfo]:
+    """Build the ``rename_project_to_short_title`` MCP tool bound to ``backend``."""
+
+    def rename_project_to_short_title(project_id: str) -> ProjectInfo:
+        """Rename a project to its saved short title (KAN-114).
+
+        The web editor names a project by its AI-generated short title;
+        an MCP-created project instead keeps its timestamp-based id until
+        you call this. Save the ``short_title_generator`` step first
+        (this reads the short title from there).
+
+        The project's id may change, so use the returned ``project_id``
+        for every later call — the old id stops resolving once the rename
+        lands. Any magic link minted before the rename also stops working,
+        so call this *before* handing out an editor/watch URL, not after.
+
+        Raises an error when no short title has been saved yet, or when
+        the project doesn't exist for the caller.
+
+        When presenting the result, show it as two plain lines so the
+        link stays clickable::
+
+            Project ID: <project_id>
+            Editor: <editor_url>
+        """
+        user_id = require_user_claims().sub
+        return backend.rename_project_to_short_title(user_id=user_id, project_id=project_id)
+
+    return rename_project_to_short_title

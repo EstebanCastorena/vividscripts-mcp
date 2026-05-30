@@ -76,6 +76,21 @@ Returns full detail for one project owned by the caller (metadata, scene summari
   "params": { "name": "get_project", "arguments": { "project_id": "Knocking_Inside" } } }
 ```
 
+#### `rename_project_to_short_title`
+
+Renames an MCP-created project from its timestamp-based id to its AI-generated short title (KAN-114). The web-UI flow does this automatically as a side effect of the `short_title_generator` step; the MCP path bypasses that, so this is the explicit trigger. Save the `short_title_generator` step first — the short title is read from there. The project's id may change, so use the returned `project_id` for every later call, and call this *before* minting a magic link (a link minted against the old id stops resolving after the rename).
+
+<!-- gen-tools:start name=rename_project_to_short_title -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `project_id` | `string` | yes | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "rename_project_to_short_title", "arguments": { "project_id": "2026-05-25_06-03-18" } } }
+```
+
 ---
 
 ### Workflow state
@@ -288,6 +303,9 @@ Final FFmpeg pass: stitches scenes + audio + SFX + music into the final MP4. Req
 | Param | Type | Required | Description |
 |---|---|---|---|
 | `project_id` | `string` | yes | — |
+| `skip_music` | `boolean` | no | — |
+| `skip_sfx` | `boolean` | no | — |
+| `skip_thumbnail` | `boolean` | no | — |
 <!-- gen-tools:end -->
 
 ```json

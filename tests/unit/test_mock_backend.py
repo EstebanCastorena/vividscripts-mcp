@@ -75,6 +75,37 @@ def test_duplicate_project_preserves_state(
     assert "project_setup" in state.completed_steps
 
 
+def test_rename_project_to_short_title_uses_saved_title(
+    backend: MockBackend, user_id: str, settings: ProjectSettings, sample_story: str
+) -> None:
+    """After saving short_title_generator, rename derives a sanitized name."""
+    info = backend.create_project(user_id, sample_story, settings)
+    backend.save_step_result(
+        user_id, info.project_id, "short_title_generator", {"short_title": "Tuesday At Noon"}
+    )
+    renamed = backend.rename_project_to_short_title(user_id, info.project_id)
+    assert renamed.project_name == "Tuesday_At_Noon"
+    # The new name is reflected in subsequent reads.
+    assert backend.get_project(user_id, renamed.project_id).project_name == "Tuesday_At_Noon"
+    assert renamed.editor_url.endswith("project=Tuesday_At_Noon")
+
+
+def test_rename_project_to_short_title_without_saved_title_raises(
+    backend: MockBackend, user_id: str, settings: ProjectSettings, sample_story: str
+) -> None:
+    """No short_title saved → loud ValueError, not a silent no-op."""
+    info = backend.create_project(user_id, sample_story, settings)
+    with pytest.raises(ValueError, match="no saved short_title"):
+        backend.rename_project_to_short_title(user_id, info.project_id)
+
+
+def test_rename_project_to_short_title_unknown_project_raises(
+    backend: MockBackend, user_id: str
+) -> None:
+    with pytest.raises(KeyError):
+        backend.rename_project_to_short_title(user_id, "does-not-exist")
+
+
 def test_workflow_advances(
     backend: MockBackend, user_id: str, settings: ProjectSettings, sample_story: str
 ) -> None:

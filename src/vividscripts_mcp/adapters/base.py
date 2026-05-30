@@ -51,6 +51,28 @@ class BackendProtocol(Protocol):
         self, user_id: str, project_id: str, new_name: str | None = None
     ) -> ProjectInfo: ...
 
+    def rename_project_to_short_title(self, user_id: str, project_id: str) -> ProjectInfo:
+        """Rename a project to its saved short title (KAN-114).
+
+        The web-UI flow renames the project folder from its timestamp
+        name to the AI-generated short title as a side effect of the
+        ``short_title_generator`` step. The MCP path bypasses
+        WorkflowManager, so ``save_step_result("short_title_generator",
+        ...)`` never triggers that rename. This is the deliberate,
+        explicit trigger — call it after the short title is saved and no
+        outstanding magic link references the old id.
+
+        The project's identity (folder name → id) may change, so the
+        returned :class:`ProjectInfo` carries the ``project_id`` the
+        caller must use from then on; the old id stops resolving once the
+        rename lands.
+
+        Raises ``ValueError`` when no ``short_title`` has been saved for
+        the project yet, and ``KeyError`` when the project doesn't exist
+        for this user.
+        """
+        ...
+
     # --- Workflow state -----------------------------------------------------
 
     def get_workflow_state(self, user_id: str, project_id: str) -> WorkflowState: ...
