@@ -1,6 +1,7 @@
 {
   "effects": [
     {
+      "path": "horror-mystery/floor-creak.mp3",
       "name": "floor_creak",
       "time": 3.2,
       "volume_level": "MEDIUM"

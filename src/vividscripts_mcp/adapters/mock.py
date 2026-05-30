@@ -27,6 +27,8 @@ from vividscripts_mcp.models import (
     ProjectSummary,
     PromptPayload,
     Scene,
+    SoundEffectCatalog,
+    SoundEffectEntry,
     StepDefinition,
     StepResultOutcome,
     VideoCompleteness,
@@ -453,6 +455,31 @@ class MockBackend:
                 available_tracks=list(tracks),
                 needs_generation=not tracks,
             )
+
+    #: Stand-in for the shared SFX library (the real adapter scans
+    #: assets/sound_effects/). A handful of paths across two categories is
+    #: enough for a reviewer to exercise list_sound_effects + the
+    #: path-aware sound_effect_analyzer round-trip.
+    _SFX_LIBRARY: ClassVar[tuple[tuple[str, str], ...]] = (
+        ("horror-mystery", "horror-mystery/door-creak.mp3"),
+        ("horror-mystery", "horror-mystery/whisper.mp3"),
+        ("atmosphere", "atmosphere/wind-howl.mp3"),
+        ("atmosphere", "atmosphere/rain-loop.mp3"),
+        ("impacts-reveals", "impacts-reveals/boom.mp3"),
+    )
+
+    def list_sound_effects(self, user_id: str, category: str | None = None) -> SoundEffectCatalog:
+        entries = [
+            SoundEffectEntry(
+                path=path,
+                name=path.rsplit("/", 1)[-1].rsplit(".", 1)[0],
+                category=cat,
+            )
+            for cat, path in self._SFX_LIBRARY
+            if category is None or cat == category
+        ]
+        entries.sort(key=lambda e: e.path)
+        return SoundEffectCatalog(effects=entries, total=len(entries))
 
     # ----- scenes -----------------------------------------------------------
 

@@ -21,7 +21,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict
 
 from vividscripts_mcp.adapters.base import BackendProtocol
-from vividscripts_mcp.models import JobStatus, MusicSelection
+from vividscripts_mcp.models import JobStatus, MusicSelection, SoundEffectCatalog
 from vividscripts_mcp.oauth.context import require_user_claims
 
 
@@ -289,6 +289,27 @@ def make_select_music_tool(
     return select_music
 
 
+def make_list_sound_effects_tool(
+    backend: BackendProtocol,
+) -> Callable[..., SoundEffectCatalog]:
+    """Build the ``list_sound_effects`` tool bound to ``backend`` (KAN-116)."""
+
+    def list_sound_effects(category: str | None = None) -> SoundEffectCatalog:
+        """List the shared sound-effect library (synchronous).
+
+        Use this to discover real ``path`` values before saving
+        ``sound_effect_analyzer`` results: each effect you save must carry
+        a ``path`` from this catalog, otherwise the engine can't resolve a
+        file and the compiled video ships with no SFX for it. The library
+        is the same for every project; pass ``category`` (a top-level
+        folder name, e.g. ``"horror-mystery"``) to narrow the list.
+        """
+        user_id = require_user_claims().sub
+        return backend.list_sound_effects(user_id=user_id, category=category)
+
+    return list_sound_effects
+
+
 def make_regenerate_scene_image_tool(
     backend: BackendProtocol,
 ) -> Callable[[str, int], JobSubmission]:
@@ -369,6 +390,7 @@ def register_media_tools(mcp: FastMCP, backend: BackendProtocol) -> None:
     mcp.tool()(make_generate_music_tool(backend))
     mcp.tool()(make_compile_video_tool(backend))
     mcp.tool()(make_select_music_tool(backend))
+    mcp.tool()(make_list_sound_effects_tool(backend))
     mcp.tool()(make_regenerate_scene_image_tool(backend))
     mcp.tool()(make_regenerate_scene_audio_tool(backend))
     mcp.tool()(make_check_job_tool(backend))

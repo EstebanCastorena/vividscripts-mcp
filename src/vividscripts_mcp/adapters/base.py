@@ -20,6 +20,7 @@ from vividscripts_mcp.models import (
     ProjectSummary,
     PromptPayload,
     Scene,
+    SoundEffectCatalog,
     StepDefinition,
     StepResultOutcome,
     WorkflowState,
@@ -118,6 +119,17 @@ class BackendProtocol(Protocol):
         shared catalog already has. ``needs_generation`` is true when no
         tracks exist for the mood yet — the caller then runs the
         ``generate_music`` job.
+        """
+        ...
+
+    def list_sound_effects(self, user_id: str, category: str | None = None) -> SoundEffectCatalog:
+        """List the shared sound-effect library (synchronous).
+
+        KAN-116. The library is project-independent (``user_id`` is accepted
+        for protocol uniformity but does not scope the result). Pass
+        ``category`` — a top-level folder name like ``"horror-mystery"`` — to
+        narrow it. Each entry's ``path`` is what should be echoed back in a
+        ``sound_effect_analyzer`` effect so the engine resolves a real file.
         """
         ...
 

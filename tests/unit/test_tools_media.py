@@ -7,7 +7,12 @@ from collections.abc import Iterator
 import pytest
 
 from vividscripts_mcp.adapters.mock import MockBackend
-from vividscripts_mcp.models import JobStatus, MusicSelection, ProjectSettings
+from vividscripts_mcp.models import (
+    JobStatus,
+    MusicSelection,
+    ProjectSettings,
+    SoundEffectCatalog,
+)
 from vividscripts_mcp.oauth.bearer import UserClaims
 from vividscripts_mcp.oauth.context import AuthRequired, set_user_claims
 from vividscripts_mcp.tools.media import (
@@ -19,6 +24,7 @@ from vividscripts_mcp.tools.media import (
     make_generate_music_tool,
     make_generate_sfx_tool,
     make_generate_thumbnail_tool,
+    make_list_sound_effects_tool,
     make_regenerate_scene_audio_tool,
     make_regenerate_scene_image_tool,
     make_select_music_tool,
@@ -152,6 +158,28 @@ def test_select_music_unknown_mood_needs_generation(
 def test_select_music_requires_auth(backend: MockBackend, project_id: str) -> None:
     with pytest.raises(AuthRequired):
         make_select_music_tool(backend)(project_id, "dark-tension")
+
+
+def test_list_sound_effects_returns_catalog(backend: MockBackend, _auth: None) -> None:
+    cat = make_list_sound_effects_tool(backend)()
+    assert isinstance(cat, SoundEffectCatalog)
+    assert cat.total == len(cat.effects) > 0
+    # Every entry exposes a path Claude can echo back into sound_effect_analyzer.
+    assert all(e.path for e in cat.effects)
+    # Sorted by path for stable presentation.
+    assert [e.path for e in cat.effects] == sorted(e.path for e in cat.effects)
+
+
+def test_list_sound_effects_filters_by_category(backend: MockBackend, _auth: None) -> None:
+    cat = make_list_sound_effects_tool(backend)("horror-mystery")
+    assert cat.effects  # the mock library has horror-mystery entries
+    assert {e.category for e in cat.effects} == {"horror-mystery"}
+    assert cat.total == len(cat.effects)
+
+
+def test_list_sound_effects_requires_auth(backend: MockBackend) -> None:
+    with pytest.raises(AuthRequired):
+        make_list_sound_effects_tool(backend)()
 
 
 @pytest.mark.parametrize(
