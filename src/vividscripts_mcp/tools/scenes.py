@@ -128,7 +128,9 @@ def make_add_scene_tool(
 
     def add_scene(project_id: str, after_index: int, text: str) -> AddSceneAck:
         """Insert a new scene after ``after_index`` (0-based) with the
-        given narration text. Downstream scenes are re-indexed."""
+        given narration text. Downstream scenes are re-indexed. Pass
+        ``after_index=-1`` to insert at the very start — use this to add
+        the first scene to a project that has none yet."""
         if len(text) > _MAX_SCENE_TEXT_CHARS:
             raise ValueError(f"text is {len(text)} chars; max is {_MAX_SCENE_TEXT_CHARS}")
         user_id = require_user_claims().sub
