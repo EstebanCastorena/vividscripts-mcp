@@ -18,6 +18,7 @@ from vividscripts_mcp.tools.projects import (
     make_create_project_tool,
     make_get_project_tool,
     make_list_projects_tool,
+    make_rename_project_to_short_title_tool,
 )
 
 
@@ -192,6 +193,50 @@ def test_get_project_unknown_id_raises_keyerror(
 
 
 # ---------------------------------------------------------------------------
+# rename_project_to_short_title (KAN-114)
+# ---------------------------------------------------------------------------
+
+
+def test_rename_tool_returns_renamed_info_for_owner(
+    backend: MockBackend,
+    alpha_session: None,
+    settings: ProjectSettings,
+) -> None:
+    info = make_create_project_tool(backend)("a story", settings)
+    backend.save_step_result(
+        "user-alpha", info.project_id, "short_title_generator", {"short_title": "Dark Forest"}
+    )
+    renamed = make_rename_project_to_short_title_tool(backend)(info.project_id)
+    assert renamed.project_name == "Dark_Forest"
+    assert renamed.editor_url.startswith("https://app.vividscripts.test")
+
+
+def test_rename_tool_without_auth_raises(backend: MockBackend) -> None:
+    set_user_claims(None)
+    with pytest.raises(AuthRequired):
+        make_rename_project_to_short_title_tool(backend)("any-id")
+
+
+def test_rename_tool_cross_user_isolation(
+    backend: MockBackend,
+    settings: ProjectSettings,
+) -> None:
+    """User B can't rename user A's project — backend raises KeyError."""
+    create = make_create_project_tool(backend)
+    rename = make_rename_project_to_short_title_tool(backend)
+
+    set_user_claims(_claims("user-alpha"))
+    info = create("alpha's story", settings)
+    backend.save_step_result(
+        "user-alpha", info.project_id, "short_title_generator", {"short_title": "Mine"}
+    )
+
+    set_user_claims(_claims("user-beta"))
+    with pytest.raises(KeyError):
+        rename(info.project_id)
+
+
+# ---------------------------------------------------------------------------
 # Context plumbing
 # ---------------------------------------------------------------------------
 
@@ -213,7 +258,12 @@ def test_tools_registered_on_mcp_server() -> None:
 
     tools = asyncio.run(mcp.list_tools())
     names = {t.name for t in tools}
-    assert {"create_project", "list_projects", "get_project"} <= names
+    assert {
+        "create_project",
+        "list_projects",
+        "get_project",
+        "rename_project_to_short_title",
+    } <= names
 
 
 # ---------------------------------------------------------------------------

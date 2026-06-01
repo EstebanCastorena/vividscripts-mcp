@@ -20,6 +20,7 @@ from vividscripts_mcp.models import (
     ProjectSummary,
     PromptPayload,
     Scene,
+    SoundEffectCatalog,
     StepDefinition,
     StepResultOutcome,
     WorkflowState,
@@ -50,6 +51,28 @@ class BackendProtocol(Protocol):
     def duplicate_project(
         self, user_id: str, project_id: str, new_name: str | None = None
     ) -> ProjectInfo: ...
+
+    def rename_project_to_short_title(self, user_id: str, project_id: str) -> ProjectInfo:
+        """Rename a project to its saved short title (KAN-114).
+
+        The web-UI flow renames the project folder from its timestamp
+        name to the AI-generated short title as a side effect of the
+        ``short_title_generator`` step. The MCP path bypasses
+        WorkflowManager, so ``save_step_result("short_title_generator",
+        ...)`` never triggers that rename. This is the deliberate,
+        explicit trigger — call it after the short title is saved and no
+        outstanding magic link references the old id.
+
+        The project's identity (folder name → id) may change, so the
+        returned :class:`ProjectInfo` carries the ``project_id`` the
+        caller must use from then on; the old id stops resolving once the
+        rename lands.
+
+        Raises ``ValueError`` when no ``short_title`` has been saved for
+        the project yet, and ``KeyError`` when the project doesn't exist
+        for this user.
+        """
+        ...
 
     # --- Workflow state -----------------------------------------------------
 
@@ -112,12 +135,27 @@ class BackendProtocol(Protocol):
         ...
 
     def select_music(self, user_id: str, project_id: str, mood: str) -> MusicSelection:
-        """Choose a background-music mood for the project (synchronous).
+        """Record a background-music mood for the project (synchronous).
 
         Not a job: records ``mood`` on the project and reports what the
         shared catalog already has. ``needs_generation`` is true when no
-        tracks exist for the mood yet — the caller then runs the
-        ``generate_music`` job.
+        tracks exist for the mood yet.
+
+        No longer a standalone MCP tool (KAN-126): the ``generate_music``
+        tool calls this internally to persist the mood before submitting
+        the render job, so callers reach it in one round-trip. Kept on the
+        protocol because the music render step reads the recorded mood.
+        """
+        ...
+
+    def list_sound_effects(self, user_id: str, category: str | None = None) -> SoundEffectCatalog:
+        """List the shared sound-effect library (synchronous).
+
+        KAN-116. The library is project-independent (``user_id`` is accepted
+        for protocol uniformity but does not scope the result). Pass
+        ``category`` — a top-level folder name like ``"horror-mystery"`` — to
+        narrow it. Each entry's ``path`` is what should be echoed back in a
+        ``sound_effect_analyzer`` effect so the engine resolves a real file.
         """
         ...
 
@@ -136,7 +174,14 @@ class BackendProtocol(Protocol):
     ) -> None: ...
 
     def add_scene(self, user_id: str, project_id: str, after_index: int, text: str) -> int:
-        """Insert a scene; return its new index."""
+        """Insert a scene after ``after_index`` (0-based); return its new index.
+
+        ``after_index = -1`` is the "insert at start" sentinel and is the
+        one index accepted on a project with no scenes yet, so it can
+        bootstrap the first scene (KAN-107). Any other value must
+        reference an existing scene; otherwise raise (surfaced as an error
+        on the wire).
+        """
         ...
 
     def remove_scene(self, user_id: str, project_id: str, scene_index: int) -> None: ...

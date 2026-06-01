@@ -6,6 +6,7 @@ Every model has a JSON schema that the MCP server exposes to clients.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -19,6 +20,28 @@ JobStatusLiteral = Literal["queued", "running", "completed", "failed"]
 # ``_`` and ``-`` is enough for human-readable names, and rules out
 # ``../``, ``?``, ``@``, encoded slashes, and whitespace in one shot.
 PROJECT_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+def sanitize_project_name(raw: str) -> str:
+    """Coerce an arbitrary title into a ``PROJECT_NAME_PATTERN``-valid name.
+
+    Whitespace runs collapse to a single ``_``; any character outside
+    ``[A-Za-z0-9_-]`` is dropped; the result is truncated to 64 chars.
+    Shared by every backend that derives a project name/folder from a
+    free-text title (KAN-114) so the mock and the real adapter cannot
+    diverge on the coercion.
+
+    Conflict suffixes a caller appends must use ``_N`` — never ``(N)``:
+    parentheses fail ``PROJECT_NAME_PATTERN`` and were the KAN-128
+    duplicate-naming bug. Raises ``ValueError`` when nothing valid
+    survives (e.g. an all-punctuation title), so the gap is loud rather
+    than a silently-empty name.
+    """
+    collapsed = re.sub(r"\s+", "_", raw.strip())
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "", collapsed)[:64]
+    if not cleaned:
+        raise ValueError(f"cannot derive a valid project name from {raw!r}")
+    return cleaned
 
 
 class ProjectSettings(BaseModel):
@@ -248,3 +271,91 @@ class MusicSelection(BaseModel):
     mood: str
     available_tracks: list[str]
     needs_generation: bool
+
+
+class SoundEffectEntry(BaseModel):
+    """One sound effect in the shared library (KAN-116).
+
+    ``path`` is the inventory-relative path the engine validates and that
+    must be echoed back as the effect's ``path`` when saving
+    ``sound_effect_analyzer`` results — the field Claude was previously
+    missing, which left MCP-driven videos with no SFX track.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    name: str
+    category: str
+
+
+class SoundEffectCatalog(BaseModel):
+    """Returned by ``list_sound_effects`` — the discoverable SFX library.
+
+    The library is project-independent, so the catalog is the same for
+    every project (optionally narrowed to one ``category``). Pick a
+    ``path`` from ``effects`` and send it back in each
+    ``sound_effect_analyzer`` effect so the engine can resolve a real file.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    effects: list[SoundEffectEntry]
+    total: int
+
+
+SKIPPABLE_ASSETS: frozenset[str] = frozenset({"music", "sfx", "thumbnail"})
+
+
+class EndToEndSubmission(BaseModel):
+    """Returned immediately by ``generate_video_end_to_end`` (KAN-133).
+
+    The orchestrator runs every AI text step + media job + the final
+    compile **server-side** as one async job, so the tool returns the
+    handle the moment the project exists: the caller polls ``check_job``
+    with ``job_id`` until terminal, then reads the :class:`EndToEndManifest`
+    out of the job's ``result``. ``project_id`` and ``editor_url`` are
+    returned up front so the caller can surface the project (and resume
+    against it — KAN-127) even before the job finishes.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    job_id: str
+    job_type: str = "generate_video_end_to_end"
+    editor_url: str
+
+
+EndToEndStatus = Literal["completed", "partial", "failed"]
+
+
+class EndToEndManifest(BaseModel):
+    """The terminal ``result`` of a ``generate_video_end_to_end`` job (KAN-133).
+
+    A structured account of *what was actually bound* so an agent can
+    verify completeness without watching the mp4 — the exact gap the
+    2026-05-26 post-mortem flagged (SFX/thumbnail "planned" but never
+    rendered; compile run before music finished).
+
+    ``status`` rolls the run up: ``completed`` = video produced and every
+    non-skipped layer bound; ``partial`` = video produced but something
+    the caller didn't skip failed to bind (see ``failures``); ``failed``
+    = no video. ``assets`` / ``video_completeness`` mirror
+    :class:`ProjectDetail` so the same verification code works against
+    either. ``skipped`` echoes the caller's opt-outs; ``failures`` lists
+    layers that were attempted and did not bind.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    status: EndToEndStatus
+    scene_count: int
+    video_url: str | None = None
+    thumbnail_url: str | None = None
+    editor_url: str
+    assets: ProjectAssets = Field(default_factory=ProjectAssets)
+    video_completeness: VideoCompleteness = "minimal"
+    skipped: list[str] = Field(default_factory=list)
+    failures: list[str] = Field(default_factory=list)

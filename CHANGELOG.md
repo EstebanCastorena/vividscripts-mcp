@@ -7,7 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-05-31
+
+> Merge-train consolidation of the post-v1.0.0 work: KAN-106, KAN-107,
+> KAN-114, KAN-116, KAN-123, KAN-126, and KAN-133, landed serially with
+> the full gate (ruff/mypy/pytest) green between each. Supersedes the
+> undocumented `v1.2.0` tag (cut on the KAN-127 commit without a version
+> bump or changelog). Public surface: 30 Tools / 20 Prompts.
+
 ### Added
+
+- **`generate_video_end_to_end` orchestrator tool (KAN-133)** — the
+  single-call default driver: create a project and render a finished
+  video from a story in one MCP call. The backend runs the whole
+  slide-style pipeline server-side as one async job (every AI text step,
+  then audio/images/music/SFX/thumbnail in dependency order, then
+  `compile_video`), so the caller no longer hand-sequences ~40 tool
+  calls — the exact foot-gun the 2026-05-24/25/26 end-to-end runs each
+  tripped on (treating a `save_step_result` plan-step as "rendered",
+  compiling while music was still in flight). Returns
+  `EndToEndSubmission` (`project_id`, `job_id`, `editor_url`) up front;
+  `check_job` yields an `EndToEndManifest` (`status`, `scene_count`,
+  `video_url`, `thumbnail_url`, `assets`, `video_completeness`,
+  `skipped`, `failures`) so an agent can verify completeness without
+  watching the mp4. `skip` opts out of `music` / `sfx` / `thumbnail`;
+  unknown values are rejected. The fine-grained tools stay for
+  advanced/repair flows. `MockBackend` simulates the run deterministically.
+- **`get_step_schema` MCP tool (KAN-106)** — surfaces the JSON Schema a
+  step's `result` must satisfy in `save_step_result`, so a caller can
+  learn the exact required fields and types up front instead of
+  discovering them through validation errors (the 2026-05-24 smoke test
+  needed ~37 `save_step_result` calls to land 17 correct payloads).
+  `get_step_schema(step_name)` returns `{step_name, found, json_schema,
+  known_steps}`; calling it with no argument — or an unknown step —
+  returns `found=False` with the full `known_steps` list so the caller
+  self-corrects without another round-trip. Unauthenticated, like
+  `list_workflow_steps`: the schema catalog is static and public. The
+  `save_step_result` tool description now points at it. (The output
+  schema was already embedded in the `prompts/get` response; this makes
+  it independently fetchable for agents that call `save_step_result`
+  without first rendering the prompt.) No change to `save_step_result`
+  validation behavior.
+- **`list_sound_effects` tool + path-aware SFX schema (KAN-116)** — new
+  synchronous `list_sound_effects(category?)` tool returns the shared
+  sound-effect library (`SoundEffectCatalog` of `SoundEffectEntry`:
+  `path` / `name` / `category`) so Claude can discover real inventory
+  paths. The `sound_effect_analyzer` step schema now **requires** a
+  `path` per effect (taken from a catalog entry) — previously effects
+  carried only a `name`, so the engine couldn't resolve a file and
+  MCP-driven videos shipped with no SFX track (2026-05-25 post-mortem).
+  `name` is now optional (defaults to the filename stem). New
+  `BackendProtocol.list_sound_effects` method, implemented by
+  `MockBackend` against a small stand-in library.
 
 - **`compile_video` precondition checks (KAN-130)** — `compile_video`
   now reads `check_compile_readiness` before submitting the job and
@@ -70,8 +121,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backend survives, a fresh MCP client against it can resume from any
   previous client's state. Prompt count: 19 → 20.
 
+### Changed
+
+- **`generate_music` now takes a required `mood` argument (KAN-126).**
+  Signature is now `generate_music(project_id, mood)`. The tool records
+  the mood on the project (the job the former `select_music` did) and
+  starts the music render in a single call, then returns a `job_id` to
+  poll with `check_job` as before. The job reuses a catalog track when
+  one exists for the mood, or synthesizes a new one. Cold-start projects
+  no longer need a separate `select_music` round-trip before music can be
+  generated. `BackendProtocol.select_music` is unchanged and is still
+  called internally to persist the mood, so the real backend needs no
+  change.
+
 ### Removed
 
+- **`select_music` MCP tool (KAN-126)** — folded into `generate_music`
+  (see Changed above). On cold projects it was a pure probe: the catalog
+  is empty for any not-pre-rendered mood, so the call only ever told the
+  caller to *also* run `generate_music` — an extra round-trip every
+  project paid for free. Its sole side effect (recording the mood) now
+  happens inside `generate_music`. The `BackendProtocol.select_music`
+  method and the `MusicSelection` model are intentionally retained — the
+  former is invoked internally by `generate_music`; only the standalone
+  MCP tool is gone. Net public surface drops one tool (Prompts
+  unchanged). Tool-count tallies in `docs/` are reconciled under KAN-129.
 - **`animate_scene` MCP tool** and the **`motion_direction` Prompt** are no
   longer part of the public MCP surface. The Kling image-to-video animation
   step is the cost-dominant operation in the pipeline (per-second video-model

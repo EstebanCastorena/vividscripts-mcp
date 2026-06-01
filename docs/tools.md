@@ -11,7 +11,7 @@ Two notes before diving in:
 
 | Surface | Count | Notes |
 |---|---|---|
-| Tools | **27** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
+| Tools | **30** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
 | Prompts | **20** | 17 in the main pipeline + 2 user-initiated (`story_optimization`, `image_prompt_edit`) + 1 operational runbook (`resume_project`) |
 | Resources | 0 (planned) | URI scheme reserved; see [Resources](#resources) below |
 
@@ -20,6 +20,30 @@ Two notes before diving in:
 ---
 
 ## Tools
+
+### Single-call pipeline
+
+#### `generate_video_end_to_end`
+
+The default driver: create a project and render a finished video from a story in **one call**. The backend runs the whole slide-style pipeline server-side as a single async job — every AI text step (blueprint → narration → titles → stage directions → image directions → SFX analysis → thumbnail), then narration audio, scene images, music, SFX, and thumbnail in dependency order, then `compile_video`. The caller does **not** sequence `save_step_result` / the individual `generate_*` tools, and the backend retries transient image/audio provider rate limits internally.
+
+Returns immediately with `project_id`, `job_id`, and `editor_url`; poll `check_job(job_id)` until `status` is `completed` or `failed`. The completed job's `result` is a completeness **manifest** — `{ project_id, status, scene_count, video_url, thumbnail_url, editor_url, assets, video_completeness, skipped, failures }` — so an agent can verify what was bound without watching the mp4. `skip` opts out of optional layers (`"music"`, `"sfx"`, `"thumbnail"`); unknown values are rejected. The fine-grained tools below stay for advanced and repair flows.
+
+<!-- gen-tools:start name=generate_video_end_to_end -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `story` | `string` | yes | — |
+| `settings` | `ProjectSettings | null` | no | — |
+| `skip` | `array<string> | null` | no | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "generate_video_end_to_end",
+              "arguments": { "story": "A lighthouse keeper hears knocking...",
+                             "settings": { "voice": "female", "dimension": "portrait" },
+                             "skip": ["music"] } } }
+```
 
 ### Project lifecycle
 
@@ -76,6 +100,21 @@ Returns full detail for one project owned by the caller (metadata, scene summari
   "params": { "name": "get_project", "arguments": { "project_id": "Knocking_Inside" } } }
 ```
 
+#### `rename_project_to_short_title`
+
+Renames an MCP-created project from its timestamp-based id to its AI-generated short title (KAN-114). The web-UI flow does this automatically as a side effect of the `short_title_generator` step; the MCP path bypasses that, so this is the explicit trigger. Save the `short_title_generator` step first — the short title is read from there. The project's id may change, so use the returned `project_id` for every later call, and call this *before* minting a magic link (a link minted against the old id stops resolving after the rename).
+
+<!-- gen-tools:start name=rename_project_to_short_title -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `project_id` | `string` | yes | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "rename_project_to_short_title", "arguments": { "project_id": "2026-05-25_06-03-18" } } }
+```
+
 ---
 
 ### Workflow state
@@ -125,6 +164,23 @@ Persists an AI step result for a project. Validates the result against the step'
   }
 }
 ```
+
+#### `get_step_schema`
+
+Returns the JSON Schema a step's `result` must satisfy in `save_step_result`. Call it *before* `save_step_result` to learn the exact required fields and types up front, instead of discovering them through validation errors. Field names are deliberately inconsistent across steps (they mirror the backend processors — e.g. `image_instruction` for `image_director_first` but `image_prompt` for `thumbnail`), so checking the schema is the reliable path rather than guessing. Omit `step_name` — or pass an unknown one — to get every valid step name back in `known_steps`. No auth required; the catalog is the same for every caller.
+
+<!-- gen-tools:start name=get_step_schema -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `step_name` | `string | null` | no | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "get_step_schema", "arguments": { "step_name": "story_blueprint" } } }
+```
+
+The response is `{ step_name, found, json_schema, known_steps }` — `found` is `true` with the schema in `json_schema` for a known step; for an omitted or unknown name, `found` is `false` and `known_steps` lists every valid step.
 
 #### `get_workflow_state`
 
@@ -267,17 +323,19 @@ Image-to-video animation for the project's intro scenes — Kling-style motion d
 
 #### `generate_music`
 
-Synthesizes a background-music track for the project's chosen mood. Requires `select_music` to have recorded the mood first; if the catalog already has a track for the mood, this is a no-op and `check_job` reports immediately complete.
+Records the chosen `mood` on the project and starts a background-music job for it — one call, no separate `select_music` step (KAN-126). The job reuses a catalog track when one already exists for the mood, or synthesizes a new one. Async: returns a `job_id`; poll `check_job`.
 
 <!-- gen-tools:start name=generate_music -->
 | Param | Type | Required | Description |
 |---|---|---|---|
 | `project_id` | `string` | yes | — |
+| `mood` | `string` | yes | — |
 <!-- gen-tools:end -->
 
 ```json
 { "method": "tools/call",
-  "params": { "name": "generate_music", "arguments": { "project_id": "Knocking_Inside" } } }
+  "params": { "name": "generate_music",
+              "arguments": { "project_id": "Knocking_Inside", "mood": "uneasy_strings" } } }
 ```
 
 #### `compile_video`
@@ -288,6 +346,9 @@ Final FFmpeg pass: stitches scenes + audio + SFX + music into the final MP4. Req
 | Param | Type | Required | Description |
 |---|---|---|---|
 | `project_id` | `string` | yes | — |
+| `skip_music` | `boolean` | no | — |
+| `skip_sfx` | `boolean` | no | — |
+| `skip_thumbnail` | `boolean` | no | — |
 <!-- gen-tools:end -->
 
 ```json
@@ -295,21 +356,20 @@ Final FFmpeg pass: stitches scenes + audio + SFX + music into the final MP4. Req
   "params": { "name": "compile_video", "arguments": { "project_id": "Knocking_Inside" } } }
 ```
 
-#### `select_music`
+#### `list_sound_effects`
 
-Synchronous catalog lookup (not a job): records the chosen `mood` on the project and reports which catalog tracks already exist for it. If `needs_generation` is true, follow up with `generate_music` to synthesize tracks for the mood.
+Synchronous catalog lookup (not a job): returns the shared sound-effect library so you can discover real `path` values. Each `sound_effect_analyzer` effect you save must carry a `path` from this catalog — an effect without a resolvable path is dropped and the compiled video ships without that sound. The library is the same for every project; pass `category` (a top-level folder name, e.g. `horror-mystery`) to narrow it.
 
-<!-- gen-tools:start name=select_music -->
+<!-- gen-tools:start name=list_sound_effects -->
 | Param | Type | Required | Description |
 |---|---|---|---|
-| `project_id` | `string` | yes | — |
-| `mood` | `string` | yes | — |
+| `category` | `string | null` | no | — |
 <!-- gen-tools:end -->
 
 ```json
 { "method": "tools/call",
-  "params": { "name": "select_music",
-              "arguments": { "project_id": "Knocking_Inside", "mood": "uneasy_strings" } } }
+  "params": { "name": "list_sound_effects",
+              "arguments": { "category": "horror-mystery" } } }
 ```
 
 #### `regenerate_scene_image`
@@ -483,7 +543,7 @@ Replaces a scene's narration text. Run `regenerate_scene_audio` to re-synthesize
 
 #### `add_scene`
 
-Inserts a new scene after `after_index` (0-based) with the given narration text. Downstream scenes are re-indexed; the new scene's index is returned. Image and audio for the new scene are not auto-generated — call `regenerate_scene_*` after.
+Inserts a new scene after `after_index` (0-based) with the given narration text. Downstream scenes are re-indexed; the new scene's index is returned. Pass `after_index = -1` to insert at the very start — this is also how you add the first scene to a project that has none yet. Image and audio for the new scene are not auto-generated — call `regenerate_scene_*` after.
 
 <!-- gen-tools:start name=add_scene -->
 | Param | Type | Required | Description |

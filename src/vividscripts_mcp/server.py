@@ -61,10 +61,12 @@ from vividscripts_mcp.oauth.token import make_token_handler
 from vividscripts_mcp.oauth.tokens import MockRefreshTokenStore, RefreshTokenStore
 from vividscripts_mcp.tools.handoff import register_handoff_tools
 from vividscripts_mcp.tools.media import register_media_tools
+from vividscripts_mcp.tools.pipeline import register_pipeline_tools
 from vividscripts_mcp.tools.projects import (
     make_create_project_tool,
     make_get_project_tool,
     make_list_projects_tool,
+    make_rename_project_to_short_title_tool,
 )
 from vividscripts_mcp.tools.prompts import register_prompts
 from vividscripts_mcp.tools.scenes import register_scene_tools
@@ -111,19 +113,39 @@ def create_mcp_server(
     DNS-rebinding allow-list is configured for the real deployment host;
     offline keeps FastMCP's localhost auto-protection (tests/dev run on
     127.0.0.1).
+
+    The transport runs in **stateless** mode (KAN-123). FastMCP's default
+    stateful mode keeps a per-client :class:`StreamableHTTPServerTransport`
+    in the session manager's ``_server_instances`` table, backed by a task
+    running the MCP loop. A transient transport drop mid-call tears that
+    task down and evicts the session, so the client's *next* request — even
+    one carrying a perfectly valid Bearer token — hits "Session not found"
+    (HTTP 404) and the whole tool group goes dark for the rest of the
+    conversation. That is exactly the unrecoverable mid-pipeline failure
+    seen in the 2026-05-25 end-to-end test. Stateless mode removes session
+    tracking entirely: every request builds a fresh transport and is
+    authorized solely by its Bearer token (bound per-request by
+    :class:`BearerEnforcementMiddleware`), so a dropped connection can
+    never strand the client and a retry simply succeeds. This server has no
+    stateful-session needs — no progress notifications, no server-initiated
+    messages; async media jobs are polled via ``check_job`` and all
+    workflow state is persisted backend-side.
     """
     if cognito is not None:
         mcp = FastMCP(
             SERVER_NAME,
+            stateless_http=True,
             transport_security=_broker_transport_security(cognito),
         )
     else:
-        mcp = FastMCP(SERVER_NAME)
+        mcp = FastMCP(SERVER_NAME, stateless_http=True)
 
     # KAN-53 project tools — user-scoped, Bearer-authenticated.
     mcp.tool()(make_create_project_tool(backend))
     mcp.tool()(make_list_projects_tool(backend))
     mcp.tool()(make_get_project_tool(backend))
+    # KAN-114 — explicit rename of an MCP-created project to its short title.
+    mcp.tool()(make_rename_project_to_short_title_tool(backend))
 
     # KAN-58 — MCP Prompt catalog + the backend-served list_workflow_steps
     # (replaces Phase 1's empty-list stub). Count is owned by
@@ -141,6 +163,10 @@ def create_mcp_server(
 
     # KAN-78 — scene editing (bidirectional with the web editor).
     register_scene_tools(mcp, backend)
+
+    # KAN-133 — single-call story→video orchestrator (the default driver;
+    # the fine-grained tools above stay for advanced/repair flows).
+    register_pipeline_tools(mcp, backend)
 
     return mcp
 
