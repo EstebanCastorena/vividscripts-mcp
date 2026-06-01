@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`generate_video_end_to_end` orchestrator tool (KAN-133)** — the
+  single-call default driver: create a project and render a finished
+  video from a story in one MCP call. The backend runs the whole
+  slide-style pipeline server-side as one async job (every AI text step,
+  then audio/images/music/SFX/thumbnail in dependency order, then
+  `compile_video`), so the caller no longer hand-sequences ~40 tool
+  calls — the exact foot-gun the 2026-05-24/25/26 end-to-end runs each
+  tripped on (treating a `save_step_result` plan-step as "rendered",
+  compiling while music was still in flight). Returns
+  `EndToEndSubmission` (`project_id`, `job_id`, `editor_url`) up front;
+  `check_job` yields an `EndToEndManifest` (`status`, `scene_count`,
+  `video_url`, `thumbnail_url`, `assets`, `video_completeness`,
+  `skipped`, `failures`) so an agent can verify completeness without
+  watching the mp4. `skip` opts out of `music` / `sfx` / `thumbnail`;
+  unknown values are rejected. The fine-grained tools stay for
+  advanced/repair flows. `MockBackend` simulates the run deterministically.
 - **`get_step_schema` MCP tool (KAN-106)** — surfaces the JSON Schema a
   step's `result` must satisfy in `save_step_result`, so a caller can
   learn the exact required fields and types up front instead of

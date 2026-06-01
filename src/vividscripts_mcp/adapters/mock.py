@@ -18,6 +18,7 @@ from typing import Any, ClassVar, Literal
 
 from vividscripts_mcp.models import (
     CompileReadiness,
+    EndToEndManifest,
     JobStatus,
     MusicSelection,
     ProjectAssets,
@@ -397,26 +398,37 @@ class MockBackend:
         with self._lock:
             state = self._require(user_id, project_id)
             job_id = str(uuid.uuid4())
+
+            # KAN-133 — the composite orchestrator runs the whole pipeline.
+            # The mock collapses it into one deterministic step and returns
+            # an EndToEndManifest as the job result; it does NOT record the
+            # composite name as an asset (the underlying asset job_types are
+            # stamped inside the helper instead).
+            if job_type == "generate_video_end_to_end":
+                result = self._run_end_to_end(state, params)
+            else:
+                result = {"mock": True, "job_type": job_type, "params": params}
+                # KAN-136 — record asset readiness. The mock collapses
+                # submit + completion into one call (real backend does this
+                # on job completion); this gives get_project + the KAN-130
+                # precondition check a deterministic source of truth.
+                state.completed_job_types.add(job_type)
+                if job_type == "generate_sfx":
+                    # Real backend renders SFX per scene that had a
+                    # sound_effect_analyzer result. The mock conservatively
+                    # marks every existing scene; tests that need fine-grained
+                    # behavior can poke ``state.scenes_with_sfx`` directly.
+                    state.scenes_with_sfx.update(s.index for s in state.scenes)
+                if job_type == "compile_video":
+                    state.video_status = "ready"
+
             self._jobs[job_id] = JobStatus(
                 job_id=job_id,
                 job_type=job_type,
                 status="completed",
                 progress=1.0,
-                result={"mock": True, "job_type": job_type, "params": params},
+                result=result,
             )
-            # KAN-136 — record asset readiness. The mock collapses
-            # submit + completion into one call (real backend does this on
-            # job completion); this gives get_project + the KAN-130
-            # precondition check a deterministic source of truth.
-            state.completed_job_types.add(job_type)
-            if job_type == "generate_sfx":
-                # Real backend renders SFX per scene that had a
-                # sound_effect_analyzer result. The mock conservatively
-                # marks every existing scene; tests that need fine-grained
-                # behavior can poke ``state.scenes_with_sfx`` directly.
-                state.scenes_with_sfx.update(s.index for s in state.scenes)
-            if job_type == "compile_video":
-                state.video_status = "ready"
             return job_id
 
     def check_job(self, user_id: str, job_id: str) -> JobStatus:
@@ -662,3 +674,86 @@ class MockBackend:
         if any(flags):
             return "partial"
         return "minimal"
+
+    # KAN-133 — composite end-to-end orchestration. The real backend drives
+    # its WorkflowManager (every AI text step via its own AI service, then
+    # the media jobs in dependency order, then compile); the mock simulates
+    # the *observable outcome* deterministically so tests, the quickstart,
+    # and reviewers see the same shape without a VividScripts account.
+    _END_TO_END_ASSET_JOBS: ClassVar[tuple[tuple[str, str], ...]] = (
+        ("music", "generate_music"),
+        ("sfx", "generate_sfx"),
+        ("thumbnail", "generate_thumbnail"),
+    )
+
+    def _synthesize_scenes(self, state: _ProjectState) -> None:
+        """Materialize deterministic rendered scenes from the story.
+
+        Real narration_grouping is an AI step; the mock just needs scenes
+        that *look* rendered (image + audio URLs set) so downstream
+        completeness checks and ``scene_summaries`` are consistent.
+        """
+        if state.scenes:
+            return
+        chunks = [p.strip() for p in state.story.split("\n\n") if p.strip()]
+        if not chunks:
+            chunks = [s.strip() for s in state.story.split(".") if s.strip()]
+        if not chunks:
+            chunks = ["Untitled scene"]
+        for i, text in enumerate(chunks[:8]):  # cap — mock, not a real splitter
+            state.scenes.append(
+                Scene(
+                    index=i,
+                    text=text,
+                    image_url=f"{self._base_url}/mock/{state.project_id}/scene-{i}.png",
+                    audio_url=f"{self._base_url}/mock/{state.project_id}/scene-{i}.mp3",
+                    duration_seconds=4.0,
+                )
+            )
+
+    def _run_end_to_end(self, state: _ProjectState, params: dict[str, Any]) -> dict[str, Any]:
+        """Simulate the full pipeline; return the EndToEndManifest as a dict.
+
+        Marks every workflow step complete, stamps the base media layers
+        (audio + images) plus each optional layer the caller didn't skip,
+        flips the video to ``ready``, and rolls it all up into the manifest
+        the caller reads out of ``check_job``'s ``result``.
+        """
+        skip = {s for s in (params.get("skip") or [])}
+        self._synthesize_scenes(state)
+
+        # Every AI text step + base media step is done after an end-to-end run.
+        state.completed_steps = [step.name for step in WORKFLOW_STEPS]
+        state.completed_job_types.update({"generate_audio", "generate_images"})
+        for asset, job_type in self._END_TO_END_ASSET_JOBS:
+            if asset not in skip:
+                state.completed_job_types.add(job_type)
+        if "sfx" not in skip:
+            state.scenes_with_sfx.update(s.index for s in state.scenes)
+        state.video_status = "ready"
+
+        assets = self._project_assets(state)
+        video_token = secrets.token_urlsafe(24)
+        video_url = f"{self._base_url}/v/{video_token}/output.mp4"
+        thumbnail_url: str | None = None
+        if "thumbnail" not in skip:
+            thumb_token = secrets.token_urlsafe(24)
+            thumbnail_url = f"{self._base_url}/t/{thumb_token}/thumbnail.png"
+
+        # Mock happy path never partially fails; a real backend populates
+        # ``failures`` with layers it attempted and couldn't bind, which
+        # flips ``status`` to ``partial`` (video produced) or ``failed``.
+        failures: list[str] = []
+        manifest = EndToEndManifest(
+            project_id=state.project_id,
+            status="completed" if not failures else "partial",
+            scene_count=len(state.scenes),
+            video_url=video_url,
+            thumbnail_url=thumbnail_url,
+            editor_url=self._editor_url(state.project_name),
+            assets=assets,
+            video_completeness=self._completeness(assets),
+            skipped=sorted(skip),
+            failures=failures,
+        )
+        return manifest.model_dump(mode="json")

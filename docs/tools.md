@@ -11,7 +11,7 @@ Two notes before diving in:
 
 | Surface | Count | Notes |
 |---|---|---|
-| Tools | **28** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
+| Tools | **30** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
 | Prompts | **20** | 17 in the main pipeline + 2 user-initiated (`story_optimization`, `image_prompt_edit`) + 1 operational runbook (`resume_project`) |
 | Resources | 0 (planned) | URI scheme reserved; see [Resources](#resources) below |
 
@@ -20,6 +20,30 @@ Two notes before diving in:
 ---
 
 ## Tools
+
+### Single-call pipeline
+
+#### `generate_video_end_to_end`
+
+The default driver: create a project and render a finished video from a story in **one call**. The backend runs the whole slide-style pipeline server-side as a single async job — every AI text step (blueprint → narration → titles → stage directions → image directions → SFX analysis → thumbnail), then narration audio, scene images, music, SFX, and thumbnail in dependency order, then `compile_video`. The caller does **not** sequence `save_step_result` / the individual `generate_*` tools, and the backend retries transient image/audio provider rate limits internally.
+
+Returns immediately with `project_id`, `job_id`, and `editor_url`; poll `check_job(job_id)` until `status` is `completed` or `failed`. The completed job's `result` is a completeness **manifest** — `{ project_id, status, scene_count, video_url, thumbnail_url, editor_url, assets, video_completeness, skipped, failures }` — so an agent can verify what was bound without watching the mp4. `skip` opts out of optional layers (`"music"`, `"sfx"`, `"thumbnail"`); unknown values are rejected. The fine-grained tools below stay for advanced and repair flows.
+
+<!-- gen-tools:start name=generate_video_end_to_end -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `story` | `string` | yes | — |
+| `settings` | `ProjectSettings | null` | no | — |
+| `skip` | `array<string> | null` | no | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "generate_video_end_to_end",
+              "arguments": { "story": "A lighthouse keeper hears knocking...",
+                             "settings": { "voice": "female", "dimension": "portrait" },
+                             "skip": ["music"] } } }
+```
 
 ### Project lifecycle
 

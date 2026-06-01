@@ -61,6 +61,7 @@ from vividscripts_mcp.oauth.token import make_token_handler
 from vividscripts_mcp.oauth.tokens import MockRefreshTokenStore, RefreshTokenStore
 from vividscripts_mcp.tools.handoff import register_handoff_tools
 from vividscripts_mcp.tools.media import register_media_tools
+from vividscripts_mcp.tools.pipeline import register_pipeline_tools
 from vividscripts_mcp.tools.projects import (
     make_create_project_tool,
     make_get_project_tool,
@@ -162,6 +163,10 @@ def create_mcp_server(
 
     # KAN-78 — scene editing (bidirectional with the web editor).
     register_scene_tools(mcp, backend)
+
+    # KAN-133 — single-call story→video orchestrator (the default driver;
+    # the fine-grained tools above stay for advanced/repair flows).
+    register_pipeline_tools(mcp, backend)
 
     return mcp
 

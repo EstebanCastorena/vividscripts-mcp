@@ -63,6 +63,14 @@ async def test_list_workflow_steps_tool_is_registered() -> None:
     assert "list_workflow_steps" in names
 
 
+async def test_generate_video_end_to_end_tool_is_registered() -> None:
+    """KAN-133 — the single-call orchestrator is exposed in the tool catalog."""
+    mcp = create_mcp_server(MockBackend())
+    tools = await mcp.list_tools()
+    names = {tool.name for tool in tools}
+    assert "generate_video_end_to_end" in names
+
+
 async def test_list_workflow_steps_serves_backend_catalog() -> None:
     """KAN-58 replaced Phase 1's `return []` stub with the backend catalog.
 

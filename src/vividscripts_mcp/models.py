@@ -302,3 +302,60 @@ class SoundEffectCatalog(BaseModel):
 
     effects: list[SoundEffectEntry]
     total: int
+
+
+SKIPPABLE_ASSETS: frozenset[str] = frozenset({"music", "sfx", "thumbnail"})
+
+
+class EndToEndSubmission(BaseModel):
+    """Returned immediately by ``generate_video_end_to_end`` (KAN-133).
+
+    The orchestrator runs every AI text step + media job + the final
+    compile **server-side** as one async job, so the tool returns the
+    handle the moment the project exists: the caller polls ``check_job``
+    with ``job_id`` until terminal, then reads the :class:`EndToEndManifest`
+    out of the job's ``result``. ``project_id`` and ``editor_url`` are
+    returned up front so the caller can surface the project (and resume
+    against it — KAN-127) even before the job finishes.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    job_id: str
+    job_type: str = "generate_video_end_to_end"
+    editor_url: str
+
+
+EndToEndStatus = Literal["completed", "partial", "failed"]
+
+
+class EndToEndManifest(BaseModel):
+    """The terminal ``result`` of a ``generate_video_end_to_end`` job (KAN-133).
+
+    A structured account of *what was actually bound* so an agent can
+    verify completeness without watching the mp4 — the exact gap the
+    2026-05-26 post-mortem flagged (SFX/thumbnail "planned" but never
+    rendered; compile run before music finished).
+
+    ``status`` rolls the run up: ``completed`` = video produced and every
+    non-skipped layer bound; ``partial`` = video produced but something
+    the caller didn't skip failed to bind (see ``failures``); ``failed``
+    = no video. ``assets`` / ``video_completeness`` mirror
+    :class:`ProjectDetail` so the same verification code works against
+    either. ``skipped`` echoes the caller's opt-outs; ``failures`` lists
+    layers that were attempted and did not bind.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    status: EndToEndStatus
+    scene_count: int
+    video_url: str | None = None
+    thumbnail_url: str | None = None
+    editor_url: str
+    assets: ProjectAssets = Field(default_factory=ProjectAssets)
+    video_completeness: VideoCompleteness = "minimal"
+    skipped: list[str] = Field(default_factory=list)
+    failures: list[str] = Field(default_factory=list)
