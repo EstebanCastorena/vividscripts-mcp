@@ -6,6 +6,7 @@ Every model has a JSON schema that the MCP server exposes to clients.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -19,6 +20,28 @@ JobStatusLiteral = Literal["queued", "running", "completed", "failed"]
 # ``_`` and ``-`` is enough for human-readable names, and rules out
 # ``../``, ``?``, ``@``, encoded slashes, and whitespace in one shot.
 PROJECT_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+def sanitize_project_name(raw: str) -> str:
+    """Coerce an arbitrary title into a ``PROJECT_NAME_PATTERN``-valid name.
+
+    Whitespace runs collapse to a single ``_``; any character outside
+    ``[A-Za-z0-9_-]`` is dropped; the result is truncated to 64 chars.
+    Shared by every backend that derives a project name/folder from a
+    free-text title (KAN-114) so the mock and the real adapter cannot
+    diverge on the coercion.
+
+    Conflict suffixes a caller appends must use ``_N`` — never ``(N)``:
+    parentheses fail ``PROJECT_NAME_PATTERN`` and were the KAN-128
+    duplicate-naming bug. Raises ``ValueError`` when nothing valid
+    survives (e.g. an all-punctuation title), so the gap is loud rather
+    than a silently-empty name.
+    """
+    collapsed = re.sub(r"\s+", "_", raw.strip())
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "", collapsed)[:64]
+    if not cleaned:
+        raise ValueError(f"cannot derive a valid project name from {raw!r}")
+    return cleaned
 
 
 class ProjectSettings(BaseModel):

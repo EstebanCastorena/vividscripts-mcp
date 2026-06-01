@@ -31,6 +31,7 @@ from vividscripts_mcp.models import (
     StepResultOutcome,
     VideoCompleteness,
     WorkflowState,
+    sanitize_project_name,
 )
 from vividscripts_mcp.stepstore import store_step_result
 
@@ -295,6 +296,30 @@ class MockBackend:
                 project_name=name,
                 editor_url=self._editor_url(name),
                 created_at=dup.created_at,
+            )
+
+    def rename_project_to_short_title(self, user_id: str, project_id: str) -> ProjectInfo:
+        with self._lock:
+            state = self._require(user_id, project_id)
+            saved = state.current_data.get("short_title_generator")
+            title = saved.get("short_title") if isinstance(saved, dict) else None
+            if not title:
+                msg = (
+                    f"project {project_id!r} has no saved short_title; "
+                    "save the short_title_generator step before renaming"
+                )
+                raise ValueError(msg)
+            # The mock's project_id is a synthetic stable counter, so only
+            # the display name changes here. The real adapter (where the id
+            # *is* the folder name) returns a genuinely new project_id —
+            # both honor the contract that the caller reads the id back off
+            # the returned ProjectInfo.
+            state.project_name = sanitize_project_name(str(title))
+            return ProjectInfo(
+                project_id=state.project_id,
+                project_name=state.project_name,
+                editor_url=self._editor_url(state.project_name),
+                created_at=state.created_at,
             )
 
     # ----- workflow state ---------------------------------------------------
