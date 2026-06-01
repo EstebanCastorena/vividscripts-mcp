@@ -271,3 +271,34 @@ class MusicSelection(BaseModel):
     mood: str
     available_tracks: list[str]
     needs_generation: bool
+
+
+class SoundEffectEntry(BaseModel):
+    """One sound effect in the shared library (KAN-116).
+
+    ``path`` is the inventory-relative path the engine validates and that
+    must be echoed back as the effect's ``path`` when saving
+    ``sound_effect_analyzer`` results — the field Claude was previously
+    missing, which left MCP-driven videos with no SFX track.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    name: str
+    category: str
+
+
+class SoundEffectCatalog(BaseModel):
+    """Returned by ``list_sound_effects`` — the discoverable SFX library.
+
+    The library is project-independent, so the catalog is the same for
+    every project (optionally narrowed to one ``category``). Pick a
+    ``path`` from ``effects`` and send it back in each
+    ``sound_effect_analyzer`` effect so the engine can resolve a real file.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    effects: list[SoundEffectEntry]
+    total: int

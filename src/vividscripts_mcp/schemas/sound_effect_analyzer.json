@@ -4,14 +4,18 @@
   "properties": {
     "effects": {
       "type": "array",
-      "description": "Concrete sound-effect placements for the scene. Each entry is an object with EXACTLY these field names: 'name' (effect id from the catalog), 'time' (start time in seconds — NOT named 'start'), 'volume_level' (the enum 'LOW'|'MEDIUM'|'HIGH' — NOT a 0..1 float and NOT named 'volume'). Optional 'duration' is in seconds.",
+      "description": "Concrete sound-effect placements for the scene. Each entry is an object with these field names: 'path' (REQUIRED — the inventory-relative path from list_sound_effects, e.g. 'horror-mystery/door-creak.mp3'; the engine resolves the real file by this path and DROPS any effect whose path it can't find), 'time' (start time in seconds — NOT named 'start'), 'volume_level' (the enum 'LOW'|'MEDIUM'|'HIGH' — NOT a 0..1 float and NOT named 'volume'). Optional 'name' (defaults to the filename stem) and 'duration' (seconds).",
       "items": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "path": {
+            "type": "string",
+            "description": "REQUIRED inventory-relative path of the effect, taken verbatim from a list_sound_effects entry (e.g. 'horror-mystery/door-creak.mp3'). This is how the engine resolves the actual audio file — an effect without a real path is silently dropped, leaving the compiled video missing that sound. Call list_sound_effects first to discover valid paths; do not invent them."
+          },
           "name": {
             "type": "string",
-            "description": "Identifier of the sound effect from the available_effects catalog (e.g. 'floor_creak', 'wind_gust')."
+            "description": "Optional human label. If omitted the engine uses the filename stem of 'path'. Not used for file resolution — 'path' is authoritative."
           },
           "time": {
             "type": "number",
@@ -34,15 +38,15 @@
           }
         },
         "required": [
-          "name",
+          "path",
           "time",
           "volume_level"
         ]
       },
       "examples": [
         [
-          {"name": "floor_creak", "time": 3.2, "volume_level": "MEDIUM"},
-          {"name": "wind_gust", "time": 5.0, "volume_level": "LOW", "duration": 1.5}
+          {"path": "horror-mystery/floor-creak.mp3", "time": 3.2, "volume_level": "MEDIUM"},
+          {"path": "atmosphere/wind-gust.mp3", "time": 5.0, "volume_level": "LOW", "duration": 1.5}
         ]
       ]
     },

@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it independently fetchable for agents that call `save_step_result`
   without first rendering the prompt.) No change to `save_step_result`
   validation behavior.
+- **`list_sound_effects` tool + path-aware SFX schema (KAN-116)** — new
+  synchronous `list_sound_effects(category?)` tool returns the shared
+  sound-effect library (`SoundEffectCatalog` of `SoundEffectEntry`:
+  `path` / `name` / `category`) so Claude can discover real inventory
+  paths. The `sound_effect_analyzer` step schema now **requires** a
+  `path` per effect (taken from a catalog entry) — previously effects
+  carried only a `name`, so the engine couldn't resolve a file and
+  MCP-driven videos shipped with no SFX track (2026-05-25 post-mortem).
+  `name` is now optional (defaults to the filename stem). New
+  `BackendProtocol.list_sound_effects` method, implemented by
+  `MockBackend` against a small stand-in library.
 
 - **`compile_video` precondition checks (KAN-130)** — `compile_video`
   now reads `check_compile_readiness` before submitting the job and

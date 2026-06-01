@@ -11,7 +11,7 @@ Two notes before diving in:
 
 | Surface | Count | Notes |
 |---|---|---|
-| Tools | **27** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
+| Tools | **28** | All user-scoped via Bearer token; `project_id`/`scene_index` validated at the protocol boundary |
 | Prompts | **20** | 17 in the main pipeline + 2 user-initiated (`story_optimization`, `image_prompt_edit`) + 1 operational runbook (`resume_project`) |
 | Resources | 0 (planned) | URI scheme reserved; see [Resources](#resources) below |
 
@@ -345,6 +345,22 @@ Synchronous catalog lookup (not a job): records the chosen `mood` on the project
 { "method": "tools/call",
   "params": { "name": "select_music",
               "arguments": { "project_id": "Knocking_Inside", "mood": "uneasy_strings" } } }
+```
+
+#### `list_sound_effects`
+
+Synchronous catalog lookup (not a job): returns the shared sound-effect library so you can discover real `path` values. Each `sound_effect_analyzer` effect you save must carry a `path` from this catalog — an effect without a resolvable path is dropped and the compiled video ships without that sound. The library is the same for every project; pass `category` (a top-level folder name, e.g. `horror-mystery`) to narrow it.
+
+<!-- gen-tools:start name=list_sound_effects -->
+| Param | Type | Required | Description |
+|---|---|---|---|
+| `category` | `string | null` | no | — |
+<!-- gen-tools:end -->
+
+```json
+{ "method": "tools/call",
+  "params": { "name": "list_sound_effects",
+              "arguments": { "category": "horror-mystery" } } }
 ```
 
 #### `regenerate_scene_image`
