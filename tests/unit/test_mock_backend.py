@@ -190,6 +190,16 @@ def test_scene_crud(
     assert [s.text for s in remaining] == ["second"]
 
 
+def test_add_scene_rejects_nonsentinel_index_on_empty_project(
+    backend: MockBackend, user_id: str, settings: ProjectSettings, sample_story: str
+) -> None:
+    # KAN-107 — only -1 (insert at start) is valid on an empty project;
+    # any other after_index has no scene to insert after.
+    info = backend.create_project(user_id, sample_story, settings)
+    with pytest.raises(KeyError):
+        backend.add_scene(user_id, info.project_id, after_index=0, text="nope")
+
+
 def test_mint_magic_link(
     backend: MockBackend, user_id: str, settings: ProjectSettings, sample_story: str
 ) -> None:

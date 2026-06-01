@@ -136,7 +136,14 @@ class BackendProtocol(Protocol):
     ) -> None: ...
 
     def add_scene(self, user_id: str, project_id: str, after_index: int, text: str) -> int:
-        """Insert a scene; return its new index."""
+        """Insert a scene after ``after_index`` (0-based); return its new index.
+
+        ``after_index = -1`` is the "insert at start" sentinel and is the
+        one index accepted on a project with no scenes yet, so it can
+        bootstrap the first scene (KAN-107). Any other value must
+        reference an existing scene; otherwise raise (surfaced as an error
+        on the wire).
+        """
         ...
 
     def remove_scene(self, user_id: str, project_id: str, scene_index: int) -> None: ...

@@ -489,6 +489,11 @@ class MockBackend:
     def add_scene(self, user_id: str, project_id: str, after_index: int, text: str) -> int:
         with self._lock:
             state = self._require(user_id, project_id)
+            # KAN-107 — ``-1`` is the "insert at start" / bootstrap sentinel
+            # and is the one index valid on an empty project; any other
+            # value must reference an existing scene to insert after.
+            if after_index != -1 and not any(s.index == after_index for s in state.scenes):
+                raise KeyError(f"invalid scene index {after_index} in project {project_id!r}")
             new_index = max((s.index for s in state.scenes), default=-1) + 1
             state.scenes.append(Scene(index=new_index, text=text))
             state.scenes.sort(key=lambda s: s.index)

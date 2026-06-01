@@ -483,7 +483,7 @@ Replaces a scene's narration text. Run `regenerate_scene_audio` to re-synthesize
 
 #### `add_scene`
 
-Inserts a new scene after `after_index` (0-based) with the given narration text. Downstream scenes are re-indexed; the new scene's index is returned. Image and audio for the new scene are not auto-generated — call `regenerate_scene_*` after.
+Inserts a new scene after `after_index` (0-based) with the given narration text. Downstream scenes are re-indexed; the new scene's index is returned. Pass `after_index = -1` to insert at the very start — this is also how you add the first scene to a project that has none yet. Image and audio for the new scene are not auto-generated — call `regenerate_scene_*` after.
 
 <!-- gen-tools:start name=add_scene -->
 | Param | Type | Required | Description |
