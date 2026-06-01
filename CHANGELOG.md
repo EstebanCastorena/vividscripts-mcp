@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-05-31
+
+> Merge-train consolidation of the post-v1.0.0 work: KAN-106, KAN-107,
+> KAN-114, KAN-116, KAN-123, KAN-126, and KAN-133, landed serially with
+> the full gate (ruff/mypy/pytest) green between each. Supersedes the
+> undocumented `v1.2.0` tag (cut on the KAN-127 commit without a version
+> bump or changelog). Public surface: 30 Tools / 20 Prompts.
+
 ### Added
 
 - **`generate_video_end_to_end` orchestrator tool (KAN-133)** — the
